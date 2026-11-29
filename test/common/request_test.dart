@@ -247,14 +247,14 @@ void main() {
 
     test('stable reads only the latest release', () async {
       final request = requestAnswering({
-        '$api/latest': () => json({'tag_name': 'v1.2.0'}),
+        '$api/latest': () => json({'tag_name': 'v1.2.0-anytls-v1.19.35-r5'}),
         api: () => json([
           {'tag_name': 'v1.3.0-pre.1'},
         ]),
       });
 
       expect(await request.newestRelease(UpdateChannel.stable), {
-        'tag_name': 'v1.2.0',
+        'tag_name': 'v1.2.0-anytls-v1.19.35-r5',
       });
     });
 
@@ -269,7 +269,7 @@ void main() {
         ]),
       });
 
-      final release = await request.newestRelease(UpdateChannel.pre);
+      final release = await request.newestOfAllReleases();
 
       expect(release['tag_name'], 'v1.3.0-pre.10');
       expect(release['body'], 'pre 10');
@@ -281,7 +281,7 @@ void main() {
       });
 
       expect(
-        (await request.newestRelease(UpdateChannel.pre))['tag_name'],
+        (await request.newestOfAllReleases())['tag_name'],
         'v1.3.0',
       );
     });
@@ -295,7 +295,7 @@ void main() {
         });
 
       expect(
-        (await request.newestRelease(UpdateChannel.pre))['tag_name'],
+        (await request.newestOfAllReleases())['tag_name'],
         'v1.3.0-pre.2',
       );
     });
@@ -309,7 +309,7 @@ void main() {
       });
 
       expect(
-        (await request.newestRelease(UpdateChannel.pre))['tag_name'],
+        (await request.newestOfAllReleases())['tag_name'],
         'v1.3.0-pre.2',
       );
     });
@@ -329,7 +329,7 @@ void main() {
         published('v0.9.4-pre.1'): redirect,
       });
 
-      expect(await request.newestRelease(UpdateChannel.pre), {
+      expect(await request.newestOfAllReleases(), {
         'tag_name': 'v0.9.4-pre.2+2',
       });
     });
@@ -341,7 +341,7 @@ void main() {
         published('v0.9.4-pre.1'): redirect,
       });
 
-      expect(await request.newestRelease(UpdateChannel.pre), {
+      expect(await request.newestOfAllReleases(), {
         'tag_name': 'v0.9.4-pre.1',
       });
     });
@@ -360,7 +360,7 @@ void main() {
         });
 
         expect(
-          (await request.newestRelease(UpdateChannel.pre))['tag_name'],
+          (await request.newestOfAllReleases())['tag_name'],
           'v1.2.0-pre.2',
         );
       },
@@ -389,7 +389,7 @@ void main() {
           published('v1.2.0-pre.2'): redirect,
         });
 
-        expect(await request.newestRelease(UpdateChannel.pre), {
+        expect(await request.newestOfAllReleases(), {
           'tag_name': 'v1.2.0-pre.2',
         });
       },
@@ -407,7 +407,7 @@ void main() {
           published('v1.2.0-pre.1'): redirect,
         });
 
-        expect(await request.newestRelease(UpdateChannel.pre), {
+        expect(await request.newestOfAllReleases(), {
           'tag_name': 'v1.2.0-pre.1',
         });
       },
@@ -420,7 +420,7 @@ void main() {
       });
 
       await expectLater(
-        request.newestRelease(UpdateChannel.pre),
+        request.newestOfAllReleases(),
         throwsA(isA<DioException>()),
       );
     });

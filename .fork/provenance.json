@@ -1,0 +1,23 @@
+{
+  "app_repository": "chen08209/FlClash",
+  "app_tag": "v0.9.5",
+  "app_sha": "deba70d80d2af509171f9c6465de9d14719f0399",
+  "core_repository": "aldington-david/mihomo",
+  "core_tag": "v1.19.34-r1",
+  "core_sha": "12e63f92a006236c7e81b116ec3a0398783618df",
+  "compatibility_repository": "chen08209/Clash.Meta",
+  "compatibility_sha": "fea29264f541cba170bb8b7dda84697aa1dbcc3b",
+  "compatibility_base_sha": "0455d0d28c4526937380505153e65a843d8612e8",
+  "compatibility_patch_sha256": "7840aadf1d708ac6126536b5817716bca5312cc0c002e6535e7b9ea17f3daf93",
+  "version_code": 1000000275,
+  "fork_revision": 5,
+  "core_revision": 1,
+  "package_revision": 6,
+  "tfo_fallback": true,
+  "display_name": "IFlClash",
+  "overlay_sha256": "d658bdbaf88bf7ed581afb03f323ff3d17c100d73c91ab75eb174a5853c1a814",
+  "firebase_disabled": true,
+  "flutter_version": "3.50.1",
+  "go_version": "1.27.1",
+  "ndk_version": "r28c"
+}

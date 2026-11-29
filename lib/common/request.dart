@@ -112,16 +112,47 @@ class Request {
   /// Null when this build is current; throws when GitHub cannot be asked.
   Future<Map<String, dynamic>?> checkForUpdate(UpdateChannel channel) async {
     final release = await newestRelease(channel);
-    final remote = ReleaseVersion.tryParse(release['tag_name'] as String);
-    final installed = installedReleaseVersion(globalState.packageInfo.version);
-    return remote != null && remote > installed ? release : null;
+    final body = release['body'] as String?;
+    int? remoteBuild;
+    if (body == null || body.isEmpty) {
+      final tag = Uri.encodeComponent(release['tag_name'] as String);
+      final response = await dio.get<String>(
+        'https://github.com/$repository/releases/download/$tag/BUILD-PROVENANCE.json',
+        options: Options(responseType: ResponseType.plain),
+      );
+      final metadata = jsonDecode(response.data ?? '');
+      final versionCode =
+          metadata is Map<String, dynamic> ? metadata['version_code'] : null;
+      if (versionCode is int) {
+        remoteBuild = versionCode;
+      }
+    } else {
+      final releaseBuild = RegExp(
+        r'^Android version code: (\d+)$',
+        multiLine: true,
+      ).firstMatch(body);
+      remoteBuild = int.tryParse(releaseBuild?.group(1) ?? '');
+    }
+    if (remoteBuild == null || remoteBuild <= 0 || remoteBuild >= 2100000000) {
+      throw const FormatException('Missing or invalid Android version code');
+    }
+    final hasUpdate =
+        remoteBuild > int.parse(globalState.packageInfo.buildNumber);
+    return hasUpdate ? release : null;
   }
 
-  Future<Map<String, dynamic>> newestRelease(UpdateChannel channel) {
-    return switch (channel) {
-      UpdateChannel.stable => latestRelease(),
-      UpdateChannel.pre => newestOfAllReleases(),
-    };
+  Future<Map<String, dynamic>> newestRelease(UpdateChannel channel) async {
+    final release = await latestRelease();
+    final tag = release['tag_name'];
+    if (release['draft'] == true ||
+        release['prerelease'] == true ||
+        tag is! String ||
+        !RegExp(r'^v\d+\.\d+\.\d+-anytls-v\d+\.\d+\.\d+-r\d+$').hasMatch(tag)) {
+      throw const FormatException(
+        'Expected a published AnyTLS REALITY release',
+      );
+    }
+    return release;
   }
 
   /// `releases/latest` never names a prerelease, so this reads the list. The
