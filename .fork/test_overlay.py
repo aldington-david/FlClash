@@ -1,5 +1,6 @@
 import argparse
 import io
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -9,10 +10,77 @@ from unittest.mock import patch
 import zipfile
 
 from overlay import apply, replace_literal, replace_update_check, verify
-from overlay import apply_default_settings, verify_default_settings
+from overlay import apply_default_settings, verify_default_settings, configure_core_tfo
 from overlay import CHANNEL_CHECK, CHANNEL_SELECTION, CHANNEL_SIGNATURE, STABLE_SELECTION
 from check_firebase_runtime import verify as verify_runtime
-from prepare import compatibility_base
+from prepare import compatibility_base, core_version, stable_tag, check_source_identity
+
+
+class CoreReleaseTest(unittest.TestCase):
+    def test_core_revisions_preserve_the_installed_client_tag_format(self):
+        for tag, base, revision in (("v1.19.34", "v1.19.34", 0),
+                                    ("v1.19.34-r1", "v1.19.34", 1),
+                                    ("v1.19.34-r10", "v1.19.34", 10)):
+            self.assertEqual(core_version({"tag_name": tag}), (tag, base, revision))
+            self.assertRegex(f"v0.9.5-anytls-{base}-r{5 + revision}",
+                             r"^v\d+\.\d+\.\d+-anytls-v\d+\.\d+\.\d+-r\d+$")
+        for tag in ("v1.19.34-r0", "v1.19.34-r01", "v1.19.34-r1-r2", "v1.19.34-beta", "Alpha"):
+            with self.assertRaises(ValueError):
+                core_version({"tag_name": tag})
+        for flag in ("draft", "prerelease"):
+            with self.assertRaises(ValueError):
+                core_version({"tag_name": "v1.19.34-r1", flag: True})
+        with self.assertRaises(ValueError):
+            stable_tag({"tag_name": "v0.9.5-r1"})
+
+    def test_source_identity_accepts_legacy_records_and_rejects_revision_collisions(self):
+        old = dict(app_tag="v0.9.5", core_tag="v1.19.34", core_sha="a" * 40, fork_revision=5)
+        expected = dict(old, core_revision=0, package_revision=5)
+        check_source_identity(old, expected)
+        revised = dict(old, core_tag="v1.19.34-r1", core_sha="b" * 40,
+                       core_revision=1, package_revision=6)
+        check_source_identity(revised, revised)
+        for key in revised:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                check_source_identity(dict(revised, **{key: "different"}), revised)
+        with self.assertRaises(ValueError):
+            check_source_identity(old, dict(revised, fork_revision=4, package_revision=5))
+
+    def test_wrapper_uses_the_core_snapshot_and_preserves_legacy_cores(self):
+        with tempfile.TemporaryDirectory(prefix="flclash-tfo-") as directory:
+            source = Path(directory)
+            core = source / "core/Clash.Meta"
+            core.mkdir(parents=True)
+            record = core / ".anytls-build.json"
+            record.write_text("{}", encoding="utf-8")
+            target = source / "core/go.mod"
+            upstream = "module core\n\ngo 1.21\n\nreplace github.com/metacubex/mihomo => ./Clash.Meta\n"
+            target.write_text(upstream, encoding="utf-8")
+            self.assertFalse(configure_core_tfo(source, apply=True))
+            self.assertEqual(target.read_text(encoding="utf-8"), upstream)
+            record.write_text(json.dumps({"tfo_fallback": True}), encoding="utf-8")
+            with self.assertRaises(FileNotFoundError):
+                configure_core_tfo(source, apply=True)
+            dependency = core / "third_party/tfo-go/go.mod"
+            dependency.parent.mkdir(parents=True)
+            dependency.write_text("module github.com/metacubex/tfo-go\n\ngo 1.20\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "must use"):
+                configure_core_tfo(source)
+            self.assertTrue(configure_core_tfo(source, apply=True))
+            patched = target.read_text(encoding="utf-8")
+            self.assertIn("replace github.com/metacubex/tfo-go => ./Clash.Meta/third_party/tfo-go", patched)
+            self.assertTrue(configure_core_tfo(source, apply=True))
+            self.assertEqual(target.read_text(encoding="utf-8"), patched)
+            self.assertTrue(configure_core_tfo(source))
+            for content in (patched.replace("./Clash.Meta/third_party/tfo-go", "../other"),
+                            patched + "\nreplace github.com/metacubex/tfo-go => ../other\n"):
+                target.write_text(content, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "must use"):
+                    configure_core_tfo(source, apply=True)
+            target.write_text(patched, encoding="utf-8")
+            record.write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "no bundled"):
+                configure_core_tfo(source)
 
 
 class LiteralTest(unittest.TestCase):

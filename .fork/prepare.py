@@ -13,7 +13,7 @@ import tempfile
 import time
 
 from overlay import apply as apply_overlay, fingerprint as overlay_fingerprint, verify as verify_overlay
-from overlay import apply_default_settings, verify_default_settings
+from overlay import apply_default_settings, verify_default_settings, configure_core_tfo
 
 UPSTREAM = "chen08209/FlClash"
 CORE = "aldington-david/mihomo"
@@ -77,6 +77,22 @@ def stable_tag(release):
     return tag
 
 
+def core_version(release):
+    tag = release["tag_name"]
+    match = re.fullmatch(r"(v\d+\.\d+\.\d+)(?:-r([1-9]\d*))?", tag)
+    if release.get("draft") or release.get("prerelease") or match is None:
+        raise ValueError(f"Expected a published custom core version, got {tag!r}")
+    return tag, match[1], int(match[2] or 0)
+
+
+def check_source_identity(provenance, expected):
+    actual = dict(provenance)
+    actual.setdefault("core_revision", 0)
+    actual.setdefault("package_revision", actual.get("fork_revision"))
+    if any(actual.get(key) != value for key, value in expected.items()):
+        raise ValueError("Release tag has different source provenance; refusing to reuse or overwrite it")
+
+
 def output(**values):
     for key, value in values.items():
         print(f"{key}={value}")
@@ -128,14 +144,22 @@ def main():
     if core_release is None:
         output(build="false", reason="Waiting for the first published custom mihomo release")
         return
-    core_tag = stable_tag(core_release)
-    release_tag = f"{app_tag}-anytls-{core_tag}-r{FORK_REVISION}"
+    core_tag, core_base, core_revision = core_version(core_release)
+    core_ref = api(f"repos/{CORE}/git/ref/tags/{core_tag}")["object"]
+    if core_ref["type"] != "commit":
+        raise ValueError("Custom core tag must point directly to its generated source commit")
+    expected = dict(app_tag=app_tag, core_tag=core_tag, core_sha=core_ref["sha"],
+                    fork_revision=FORK_REVISION, core_revision=core_revision,
+                    package_revision=FORK_REVISION + core_revision)
+    release_tag = f"{app_tag}-anytls-{core_base}-r{expected['package_revision']}"
     apk_name = f"FlClash-{release_tag[1:]}-android-arm64-v8a.apk"
     existing = api(f"repos/{REPO}/releases/tags/{release_tag}", missing_ok=True)
     if existing and not existing["draft"]:
         required = {apk_name, "SHA256SUMS", "BUILD-PROVENANCE.json", "SIGNING-CERTIFICATE.txt"}
         if {asset["name"] for asset in existing["assets"]} != required or any(asset["size"] == 0 for asset in existing["assets"]):
             raise ValueError("Published release has missing or unexpected assets; refusing to overwrite it")
+        contents = api(f"repos/{REPO}/contents/.fork/provenance.json?ref={release_tag}")
+        check_source_identity(json.loads(base64.b64decode(contents["content"])), expected)
         output(build="false", tag=release_tag)
         return
     destination = Path(os.environ.get("RELEASE_SOURCE", ROOT / "_release")).resolve()
@@ -147,10 +171,7 @@ def main():
     core_path = destination / "core/Clash.Meta"
     if tag_exists:
         provenance = json.loads((destination / ".fork/provenance.json").read_text())
-        if provenance["app_tag"] != app_tag or provenance["core_tag"] != core_tag:
-            raise ValueError("Existing tag has different source provenance")
-        if provenance.get("fork_revision") != FORK_REVISION:
-            raise ValueError("Existing tag has a different fork revision")
+        check_source_identity(provenance, expected)
         if provenance.get("overlay_sha256") != overlay_fingerprint():
             raise ValueError("Unpublished source tag uses a different overlay; back it up and recreate it before retrying")
         verify_overlay(destination)
@@ -176,6 +197,9 @@ def main():
             core_path.rmdir()  # git creates an empty directory for an uninitialized submodule.
         run("git", "clone", "--depth", "1", "--branch", core_tag, f"https://github.com/{CORE}.git", str(core_path))
         core_sha = run("git", "rev-parse", "HEAD", cwd=core_path)
+        if core_sha != expected["core_sha"]:
+            raise ValueError("Selected core tag changed while preparing the release")
+        tfo_fallback = configure_core_tfo(destination, apply=True)
         with tempfile.TemporaryDirectory(prefix="flclash-compat-", dir=destination.parent) as directory:
             run("git", "init", directory)
             run("git", "fetch", "--depth", "14", "https://github.com/chen08209/Clash.Meta.git", upstream_core_sha, cwd=directory)
@@ -197,7 +221,9 @@ def main():
                           compatibility_repository="chen08209/Clash.Meta", compatibility_sha=upstream_core_sha,
                           compatibility_base_sha=compatibility_base_sha,
                           compatibility_patch_sha256=hashlib.sha256(compatibility.encode()).hexdigest(),
-                          version_code=code, fork_revision=FORK_REVISION, display_name="IFlClash",
+                          version_code=code, fork_revision=FORK_REVISION, core_revision=core_revision,
+                          package_revision=expected["package_revision"], tfo_fallback=tfo_fallback,
+                          display_name="IFlClash",
                           overlay_sha256=overlay_fingerprint(), firebase_disabled=True, **versions)
         (destination / ".fork/provenance.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
         run("git", "apply", "--check", str(destination / ".fork/flclash-compat.patch"), cwd=core_path)
@@ -214,6 +240,8 @@ def main():
     run("git", "apply", str(patch), cwd=core_path)
     if run("git", "rev-parse", "HEAD", cwd=core_path) != provenance["core_sha"]:
         raise ValueError("Mihomo checkout does not match release provenance")
+    if configure_core_tfo(destination) != provenance.get("tfo_fallback", False):
+        raise ValueError("TFO dependency differs from release provenance")
     if not (core_path / "adapter/outbound/anytls_reality_test.go").exists():
         raise ValueError("The selected core has no AnyTLS REALITY regression test")
     output(build="true", tag=release_tag, apk_name=apk_name, version=app_tag[1:], version_code=provenance["version_code"],

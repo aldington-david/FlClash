@@ -105,6 +105,9 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
         run: |
+          if [ -d Clash.Meta/third_party/tfo-go ]; then
+            test "$(go list -mod=mod -m -f '{{.Dir}}' github.com/metacubex/tfo-go)" = "$(realpath Clash.Meta/third_party/tfo-go)"
+          fi
           go -C Clash.Meta test ./adapter/outbound -run '^TestAnyTLSReality' -count=1 -timeout=90s
           go -C Clash.Meta test ./adapter/provider ./adapter/outboundgroup ./common/singledo -count=1 -timeout=90s
           CGO_ENABLED=0 go test -mod=mod -count=1 .
@@ -214,7 +217,7 @@ jobs:
                    run_url=f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}")
           Path('dist/BUILD-PROVENANCE.json').write_text(json.dumps(p, indent=2) + '\n')
           Path('release.md').write_text(
-              f"IFlClash {p['app_tag']} with AnyTLS + REALITY (fork revision {p['fork_revision']}).\n\n"
+              f"IFlClash {p['app_tag']} with AnyTLS + REALITY (package revision {p.get('package_revision', p['fork_revision'])}).\n\n"
               f"Android version code: {p['version_code']}\n\n"
               f"App source: https://github.com/{p['app_repository']}/tree/{p['app_sha']}\n\n"
               f"Core source: https://github.com/{p['core_repository']}/tree/{p['core_sha']}\n\n"

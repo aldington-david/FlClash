@@ -1,5 +1,6 @@
 """Apply the fork's source changes and verify the resulting build policy."""
 import hashlib
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -180,6 +181,33 @@ def replace_literal(text, old, new, *, optional=False):
     if count != 1 and not (optional and count == 0):
         raise ValueError(f"Expected one occurrence of {old!r} or its fork value; found {count}")
     return text if new_count else text.replace(old, new)
+
+
+def configure_core_tfo(source, *, apply=False):
+    source = Path(source)
+    core = source / "core/Clash.Meta"
+    metadata = json.loads((core / ".anytls-build.json").read_text(encoding="utf-8"))
+    enabled = metadata.get("tfo_fallback", False)
+    if not isinstance(enabled, bool):
+        raise ValueError("Invalid core TFO fallback flag")
+    target = source / "core/go.mod"
+    text = target.read_text(encoding="utf-8")
+    replacement = "replace github.com/metacubex/tfo-go => ./Clash.Meta/third_party/tfo-go"
+    if not enabled:
+        if "./Clash.Meta/third_party/tfo-go" in text:
+            raise ValueError("The selected core has no bundled TFO fallback dependency")
+        return False
+    module = (core / "third_party/tfo-go/go.mod").read_text(encoding="utf-8")
+    if re.findall(r"(?m)^module (.+)$", module) != ["github.com/metacubex/tfo-go"]:
+        raise ValueError("Unexpected bundled TFO module")
+    replacements = re.findall(r"(?m)^\s*(?:replace\s+)?github\.com/metacubex/tfo-go(?:\s+\S+)?\s*=>[^\n]*", text)
+    if apply and not replacements:
+        anchor = "replace github.com/metacubex/mihomo => ./Clash.Meta"
+        text = replace_literal(text, anchor, anchor + "\n\n" + replacement)
+        target.write_text(text, encoding="utf-8", newline="\n")
+    elif [line.strip() for line in replacements] != [replacement]:
+        raise ValueError("FlClash must use the selected core's bundled TFO dependency")
+    return True
 
 
 def verify(source):

@@ -14,7 +14,7 @@ v0.9.4 使用从 `0455d0d` 到 `5b453f8` 的十层固定兼容链。前九层与
 
 v0.9.5 在此链上增加 `1d92711 → 4667e21 → fea2926`，合计十三层，基底仍为 `0455d0d`。新增内容为 fake-IP 默认过滤器拼写修正、拨号最终失败通知宿主，以及仅在 macOS 编译的进程查找回退。完整链继续按提交、父提交和标题固定。
 
-维护分支为 `anytls-reality`。当前修订的 Release tag 为 `应用tag-anytls-核心tag-r5`；此前公开的标签和文件保留原样。tag 保存完整应用源码、核心 gitlink、兼容 patch 及 `.fork/provenance.json`。失败的构建可以重新运行，继续使用同一源码 tag。正式 Release 只在签名、包名、显示名称、ABI 检查通过并上传完全部文件后公开。Android versionCode 使用 `1000000000 + 首次准备该版本的 Actions run_number`，同一应用版本也能接收核心或命名更新。
+维护分支为 `anytls-reality`。应用上游采用正式版 `vX.Y.Z`；自有核心同时接受 `vX.Y.Z` 和正式修订 `vX.Y.Z-rN`。客户端 Release tag 保持 `应用tag-anytls-核心基础tag-r包修订号`，包修订号为客户端修订 `5` 加核心修订（无后缀时为 `0`）。例如核心 `v1.19.34-r1` 生成 `v0.9.5-anytls-v1.19.34-r6`，继续兼容已安装客户端的单 `-r` 命名规则；此前公开的标签和文件保留原样。tag 保存完整应用源码、核心 gitlink、兼容 patch 及 `.fork/provenance.json`。失败的构建可以重新运行，继续使用同一源码 tag。正式 Release 只在签名、包名、显示名称、ABI 检查通过并上传完全部文件后公开。Android versionCode 使用 `1000000000 + 首次准备该版本的 Actions run_number`，同一应用版本也能接收核心或命名更新。
 
 r3 对齐现有 v0.9.3 客户端的应用内更新规则：例如 `v0.9.3-anytls-v1.19.34-r3` 对应 `FlClash-0.9.3-anytls-v1.19.34-r3-android-arm64-v8a.apk`，`SHA256SUMS` 使用同一个名称。旧 r2 只含应用版本的文件名会在清单查找阶段触发“下载的更新未通过校验”；发布 r3 后，已安装的定制版 v0.9.3 可以直接重新检查并更新。APK 内部版本名仍为 `0.9.3`，包名和签名保持原值，版本码递增。
 
@@ -27,6 +27,8 @@ v0.9.5 将更新命名和校验清单解析统一到 `release_asset.dart`，对�
 r4 追加已确认的新安装默认值：内核统一延迟、TCP 并发、IPv6 和 Geo 低内存模式启用全局覆写；VPN 系统代理和应用绕过关闭，VPN IPv6 与 DNS 劫持开启，网络 TCP 拥塞控制采用 `bbr3`；主题为深色／柔和，资源自动更新开启。已有明确设置和覆写集合继续沿用，局域网代理关闭、自动运行关闭、最近任务隐藏关闭、通知栏停止按钮开启、自动检查更新开启的原默认值保留。
 
 默认值以独立的 `default-settings.patch` 严格应用到当前上游模型，由 CI 的 build_runner 重新生成模型，再运行新建、缺省字段、存量设置与历史迁移回归。既有基础 overlay 的旧版回放入口保持原样；当前模型的额外回放使用 `test_overlay.py --defaults --repository <上游checkout> --ref v0.9.5`。v0.9.4 起上游已开启资源自动更新，直接保留该值；其余已批准默认值和六小时远程订阅规则继续由补丁与回归验证。手工构建此修订时，按 workflow 执行模型生成和回归后再打包。
+
+TFO 回退逻辑由自有 mihomo 仓库统一维护。核心的 `.anytls-build.json` 标记 `tfo_fallback: true` 时，准备步骤让 `core/go.mod` 引用核心源码内的 `./Clash.Meta/third_party/tfo-go`；FlClash 直接编译这份修正依赖，CI 会检查 Go 实际解析的目录。旧核心继续使用其原有依赖。来源记录同时保存完整 `core_tag`、`core_sha`、`fork_revision`、`core_revision`、`package_revision` 和 TFO 标志；相同标签的实际核心或修订组成不一致时停止，以免把旧包误认成新组合。
 
 手工复现须检出某个发布 tag，执行 `git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --depth 1`，然后执行 `git -C core/Clash.Meta apply ../../.fork/flclash-compat.patch`，再按对应 workflow 的 Go/Flutter/NDK 版本构建。首次构建和重跑均按发布源码的 gitlink 初始化核心与 UI 子模块，包括 v0.9.3 新增的 `plugins/prism_ui`；命令级 HTTPS 替换支持匿名读取 GitHub 公共仓库，不修改全局 Git 配置，也不跟踪子模块分支的新提交。维护分支保存自动化和改动模板，不能直接视作已经集成对应核心的发布源码。
 
@@ -44,7 +46,7 @@ v0.9.5 的自动检查、手动检查和开发菜单测试下载共用 `newestRe
 
 扫码的 ML Kit 依赖链使用 Firebase 的基础 annotations/components/encoders 库，原 v0.8.98 APK 也包含这些基础库。运行时检查只放行这组明确的基础依赖，不全局排除它们，以免破坏扫码；Crashlytics、Analytics、Google measurement 和其他新出现的 Firebase SDK 均拒绝发布。这里的“禁用 Firebase”沿用本 fork 原有的含义：不初始化 Firebase，不加载统计/崩溃上报 SDK，不运行相应构建插件或上传任务。
 
-`.fork/provenance.json` 记录定制文件的规范化文本指纹 `overlay_sha256`。未发布标签若由旧版定制生成，重跑会明确拒绝复用；需先备份并重建该未发布标签。已公开 Release 只检查资产完整性，不因定制更新而重写；上传前也会再次检查仍为草稿。结构性上游改动仍可能需要人工适配，流程不会模糊匹配或忽略补丁错误。
+`.fork/provenance.json` 记录定制文件的规范化文本指纹 `overlay_sha256`。未发布标签若由旧版定制生成，重跑会明确拒绝复用；需先备份并重建该未发布标签。已公开 Release 核对资产完整性和核心来源；历史来源记录缺少新增修订字段时按核心修订 `0`、包修订等于原客户端修订解释。校验一致即跳过，上传前也会再次检查仍为草稿。结构性上游改动仍可能需要人工适配，流程不会模糊匹配或忽略补丁错误。
 
 取得上游标签后，`python .fork/test_overlay.py --ref v0.8.98 --ref v0.8.99 --ref v0.9.0 --ref v0.9.1 --ref v0.9.2 --ref v0.9.3 --ref v0.9.4 --ref v0.9.5` 可回放八版真实源码，并检查未知更新结构、错误内核提交链、新增 Firebase 入口及半删除状态会被拒绝；也可用 `--repository` 指向独立上游 checkout。Windows 运行时将 `TEMP`、`TMP` 指向工作区内的临时目录。生成源码包含公共更新入口的 Flutter 回归测试，覆盖正文、固定来源元数据、非法版本码、302 回退，以及新版两个通道的正式发布选择。核心检查包含 AnyTLS REALITY、provider、outboundgroup 和 singledo 回归测试。旧版保留 CGO shared-library 编译检查；v0.9.0 对 `core/mobile` 与 `core/cmd` 运行上游对应的检查，再由完整 APK 构建实际生成 gomobile AAR。
 
