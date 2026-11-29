@@ -153,9 +153,7 @@
          config.vpnProps.accessControlProps.mode,
 --- a/test/views/general_config_test.dart
 +++ b/test/views/general_config_test.dart
-@@ -47,6 +47,8 @@
-   PatchClashConfig config() => container.read(patchClashConfigProvider);
- 
+@@ -49,4 +49,6 @@
    testWidgets('lists no override until one is added', (tester) async {
 +    container.read(patchClashConfigProvider.notifier).value =
 +        const PatchClashConfig(generalOverrideKeys: {});

@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 CORE_URL = "https://github.com/aldington-david/mihomo"
-OVERLAY_FILES = ("app.patch", "firebase-runtime.patch", "firebase-native-symbols.patch", "overlay.py", "fork_update_test.dart.in", "default-settings.patch", "fork_defaults_test.dart.in", "release-asset.patch", "fork_release_asset_test.dart.in")
+OVERLAY_FILES = ("app.patch", "firebase-runtime.patch", "firebase-native-symbols.patch", "overlay.py", "fork_update_test.dart.in", "default-settings.patch", "fork_defaults_test.dart.in", "release-asset.patch", "release-asset-v095.patch", "fork_release_asset_test.dart.in")
 UPDATE_CHECK = r"""final body = RELEASE['body'] as String?;
 int? remoteBuild;
 if (body == null || body.isEmpty) {
@@ -36,9 +36,94 @@ if (remoteBuild == null || remoteBuild <= 0 || remoteBuild >= 2100000000) {
 }
 final hasUpdate =
     remoteBuild > int.parse(globalState.packageInfo.buildNumber);"""
+CHANNEL_SIGNATURE = "  Future<Map<String, dynamic>?> checkForUpdate(UpdateChannel channel) async {"
+CHANNEL_CHECK = CHANNEL_SIGNATURE + """
+    final release = await newestRelease(channel);
+    final remote = ReleaseVersion.tryParse(release['tag_name'] as String);
+    final installed = installedReleaseVersion(globalState.packageInfo.version);
+    return remote != null && remote > installed ? release : null;
+  }"""
+CHANNEL_SELECTION = """  Future<Map<String, dynamic>> newestRelease(UpdateChannel channel) {
+    return switch (channel) {
+      UpdateChannel.stable => latestRelease(),
+      UpdateChannel.pre => newestOfAllReleases(),
+    };
+  }"""
+STABLE_SELECTION = r"""  Future<Map<String, dynamic>> newestRelease(UpdateChannel channel) async {
+    final release = await latestRelease();
+    final tag = release['tag_name'];
+    if (release['draft'] == true ||
+        release['prerelease'] == true ||
+        tag is! String ||
+        !RegExp(r'^v\d+\.\d+\.\d+-anytls-v\d+\.\d+\.\d+-r\d+$').hasMatch(tag)) {
+      throw const FormatException(
+        'Expected a published AnyTLS REALITY release',
+      );
+    }
+    return release;
+  }"""
+CHANNEL_TESTS = """  test('every update entry uses the published stable fork release', () async {
+    for (final channel in UpdateChannel.values) {
+      for (final tag in [_tag, 'v0.9.0-anytls-v1.19.34-r10']) {
+        for (final checkVersion in [false, true]) {
+          final release = {
+            'tag_name': tag,
+            'draft': false,
+            'prerelease': false,
+            'body': 'Android version code: 1000000021',
+          };
+          final adapter = _ReleaseAdapter({_api: _json(release)});
+          final request = answering(adapter);
+          final result = checkVersion
+              ? await request.checkForUpdate(channel)
+              : await request.newestRelease(channel);
+
+          expect(result, release);
+          expect(adapter.urls, [_api]);
+        }
+      }
+    }
+  });
+
+  test('update entries reject unpublished and non-fork releases', () async {
+    for (final release in [
+      <String, Object?>{'tag_name': null},
+      {'tag_name': 'v0.9.5'},
+      {'tag_name': 'v0.9.5-pre.1'},
+      {'tag_name': 'v0.9.5-anytls-v1.19.35-r5/other'},
+      {'tag_name': _tag, 'draft': true},
+      {'tag_name': _tag, 'prerelease': true},
+    ]) {
+      for (final channel in UpdateChannel.values) {
+        for (final checkVersion in [false, true]) {
+          final adapter = _ReleaseAdapter({_api: _json(release)});
+          final request = answering(adapter);
+
+          await expectLater(
+            checkVersion
+                ? request.checkForUpdate(channel)
+                : request.newestRelease(channel),
+            throwsA(isA<FormatException>()),
+          );
+          expect(adapter.urls, [_api]);
+        }
+      }
+    }
+  });
+
+"""
 
 
 def replace_update_check(text):
+    if text.count("Future<Map<String, dynamic>?> checkForUpdate(") != 1:
+        raise ValueError("Unknown or ambiguous upstream update-check structure")
+    if CHANNEL_SIGNATURE in text:
+        if text.count(CHANNEL_CHECK) != 1 or text.count(CHANNEL_SELECTION) != 1:
+            raise ValueError("Unknown or ambiguous upstream update-check structure")
+        replacement = (CHANNEL_SIGNATURE + "\n    final release = await newestRelease(channel);\n"
+                       + textwrap.indent(UPDATE_CHECK.replace("RELEASE", "release"), "    ")
+                       + "\n    return hasUpdate ? release : null;\n  }")
+        return text.replace(CHANNEL_CHECK, replacement).replace(CHANNEL_SELECTION, STABLE_SELECTION)
     matches = []
     for release, cast, indent in (("data", "", "      "), ("release", " as String", "    ")):
         old = (f"{indent}final remoteVersion = {release}['tag_name']{cast};\n"
@@ -55,11 +140,38 @@ def replace_update_check(text):
     return text
 
 
+def replace_channel_tests(tests, upstream):
+    if (tests.count("checkForUpdate()") != 6
+            or upstream.count("request.newestRelease(UpdateChannel.pre)") != 10
+            or upstream.count("'tag_name': 'v1.2.0'") != 2):
+        raise ValueError("Unknown upstream update-channel test structure")
+    tests = replace_literal(tests, "import 'package:fl_clash/common/request.dart';",
+                            "import 'package:fl_clash/common/request.dart';\nimport 'package:fl_clash/enum/enum.dart';")
+    tests = tests.replace("checkForUpdate()", "checkForUpdate(UpdateChannel.stable)")
+    tests = replace_literal(tests, "  final invalidMetadata = hasReleaseRedirect",
+                            CHANNEL_TESTS + "  final invalidMetadata = hasReleaseRedirect")
+    upstream = upstream.replace("request.newestRelease(UpdateChannel.pre)", "request.newestOfAllReleases()")
+    upstream = upstream.replace("'tag_name': 'v1.2.0'", "'tag_name': 'v1.2.0-anytls-v1.19.35-r5'")
+    return tests, upstream
+
+
 def fingerprint():
     digest = hashlib.sha256()
     for name in OVERLAY_FILES:
         digest.update(name.encode() + b"\0" + (HERE / name).read_text(encoding="utf-8").encode())
     return digest.hexdigest()
+
+
+def release_asset_patch(source):
+    text = (Path(source) / "lib/common/release_asset.dart").read_text(encoding="utf-8")
+    layouts = (
+        ("String releaseChecksumsName(ReleaseLine line, String version) {", "release-asset.patch"),
+        ("String releaseChecksumsName(String version) {", "release-asset-v095.patch"),
+    )
+    matches = [HERE / name for signature, name in layouts for _ in range(text.count(signature))]
+    if len(matches) != 1:
+        raise ValueError("Unknown or ambiguous upstream release-asset structure")
+    return matches[0]
 
 
 def replace_literal(text, old, new, *, optional=False):
@@ -78,6 +190,8 @@ def verify(source):
                       for value in ("data", "release"))
     if comparisons != 1 or "compareVersions(" in request or request.count("import 'dart:convert';") != 1:
         raise ValueError("Fork updates must compare verified Android version codes")
+    if "".join(CHANNEL_SIGNATURE.split()) in compact and "".join(STABLE_SELECTION.split()) not in compact:
+        raise ValueError("Every update channel must select a published stable fork release")
     strings = ET.parse(source / "android/common/src/main/res/values/strings.xml").getroot()
     if [item.text for item in strings.findall("string[@name='app_name']")] != ["IFlClash"]:
         raise ValueError("Android display name must be IFlClash")
@@ -101,7 +215,7 @@ def verify(source):
     if properties.splitlines().count("force-version-code-ignoring-abi=true") != 1:
         raise ValueError("Android versionCode must not include an ABI offset")
     if (source / "lib/common/release_asset.dart").exists():
-        subprocess.run(["git", "apply", "--reverse", "--check", str(HERE / "release-asset.patch")],
+        subprocess.run(["git", "apply", "--reverse", "--check", str(release_asset_patch(source))],
                        cwd=source, check=True, capture_output=True)
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "android"], cwd=source).decode().split("\0")
     for name in filter(None, tracked):
@@ -137,8 +251,9 @@ def apply_default_settings(source):
 def apply(source):
     source = Path(source)
     patches = [HERE / "app.patch"]
-    if (source / "lib/common/release_asset.dart").exists():
-        patches.append(HERE / "release-asset.patch")
+    asset_patch = release_asset_patch(source) if (source / "lib/common/release_asset.dart").exists() else None
+    if asset_patch:
+        patches.append(asset_patch)
     state = (source / "android/common/src/main/java/com/follow/clash/common/GlobalState.kt").read_text(encoding="utf-8")
     if "import com.google.firebase.FirebaseApp" in state:
         patches.append(HERE / "firebase-runtime.patch")
@@ -154,17 +269,29 @@ def apply(source):
     tests = (HERE / "fork_update_test.dart.in").read_text(encoding="utf-8")
     if "Future<Map<String, dynamic>> latestRelease() async {" in text:
         tests = tests.replace("const hasReleaseRedirect = false;", "const hasReleaseRedirect = true;")
+    if CHANNEL_SIGNATURE in text:
+        upstream_tests = source / "test/common/request_test.dart"
+        tests, updated_tests = replace_channel_tests(tests, upstream_tests.read_text(encoding="utf-8"))
+        upstream_tests.write_text(updated_tests, encoding="utf-8", newline="\n")
     target = source / "test/common/fork_update_test.dart"
     if target.exists():
         raise ValueError("Upstream already defines the fork update test")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(tests, encoding="utf-8", newline="\n")
-    if (source / "lib/common/release_asset.dart").exists():
+    if asset_patch:
         target = source / "test/common/fork_release_asset_test.dart"
         if target.exists():
             raise ValueError("Upstream already defines the fork release asset test")
-        target.write_text((HERE / "fork_release_asset_test.dart.in").read_text(encoding="utf-8"),
-                          encoding="utf-8", newline="\n")
+        asset_tests = (HERE / "fork_release_asset_test.dart.in").read_text(encoding="utf-8")
+        if asset_patch.name == "release-asset-v095.patch":
+            asset_tests = asset_tests.replace("windowsInstalled: false", "replaceable: false")
+            asset_tests = re.sub(r"(?m)^ +line: ReleaseLine.dev,\n", "", asset_tests)
+            asset_tests = asset_tests.replace("releaseChecksumsName(ReleaseLine.dev, version)", "releaseChecksumsName(version)")
+            asset_tests = asset_tests.replace("      final version = tag.substring(1);",
+                                              "      expect(namesReleaseFiles(tag), isTrue);\n      final version = tag.substring(1);")
+            asset_tests = asset_tests.replace("    ]) {\n      expect(\n",
+                                              "    ]) {\n      expect(namesReleaseFiles('v$version'), isFalse);\n      expect(\n")
+        target.write_text(asset_tests, encoding="utf-8", newline="\n")
     replacements = {
         "lib/application.dart": [("title: appName,", "title: globalState.packageInfo.appName,", False)],
         "lib/common/constant.dart": [("'chen08209/FlClash'", "'aldington-david/FlClash'", False)],

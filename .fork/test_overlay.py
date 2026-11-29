@@ -10,6 +10,7 @@ import zipfile
 
 from overlay import apply, replace_literal, replace_update_check, verify
 from overlay import apply_default_settings, verify_default_settings
+from overlay import CHANNEL_CHECK, CHANNEL_SELECTION, CHANNEL_SIGNATURE, STABLE_SELECTION
 from check_firebase_runtime import verify as verify_runtime
 from prepare import compatibility_base
 
@@ -42,6 +43,23 @@ class LiteralTest(unittest.TestCase):
 
 
 class UpdateCheckTest(unittest.TestCase):
+    def test_channel_entry_preserves_download_helpers_and_requires_known_selection(self):
+        helpers = "\n  Future<Map<String, dynamic>> latestRelease() async { return {}; }\n"
+        original = "import 'dart:convert';\n" + CHANNEL_CHECK + "\n\n" + CHANNEL_SELECTION + helpers
+        updated = replace_update_check(original)
+        self.assertIn(CHANNEL_SIGNATURE, updated)
+        self.assertIn("final release = await newestRelease(channel);", updated)
+        self.assertIn("remoteBuild > int.parse(globalState.packageInfo.buildNumber)", updated)
+        self.assertIn(STABLE_SELECTION, updated)
+        self.assertNotIn("remote > installed", updated)
+        self.assertTrue(updated.endswith(helpers))
+        for changed in (original + original,
+                        original.replace("await newestRelease(channel)", "await anotherRelease(channel)"),
+                        original.replace("UpdateChannel.pre => newestOfAllReleases()", "UpdateChannel.pre => unknownRelease()"),
+                        original.replace(CHANNEL_SIGNATURE, CHANNEL_SIGNATURE.replace("UpdateChannel", "OtherChannel"))):
+            with self.assertRaisesRegex(ValueError, "Unknown or ambiguous"):
+                replace_update_check(changed)
+
     def test_known_comparisons_keep_the_network_and_result_paths(self):
         for name, cast, spaces in (("data", "", "      "), ("release", " as String", "    ")):
             text = ("import 'dart:async';\n  Future<Map<String, dynamic>?> checkForUpdate() async {\n"
@@ -92,6 +110,11 @@ class CompatibilityBaseTest(unittest.TestCase):
             ("6b706dc130c1cf21323d3ca27e628adae15e8025", "8dcfec767d84431cd2dad88b99ef3b1cd450547e", "feat: list use providers among a group's proxies by use-position"),
             ("8dcfec767d84431cd2dad88b99ef3b1cd450547e", "0455d0d28c4526937380505153e65a843d8612e8", "feat: support FlClash"),
         ]
+        v095_rows = [
+            ("fea29264f541cba170bb8b7dda84697aa1dbcc3b", "4667e212530f4833b26f1b5be72fe1d68ba15941", "fix: find a connection's process when macOS hides other sockets"),
+            ("4667e212530f4833b26f1b5be72fe1d68ba15941", "1d92711ab65775466f887da0fce8b73debb1f5b2", "feat: tell the host of a connection the tunnel gave up dialing"),
+            ("1d92711ab65775466f887da0fce8b73debb1f5b2", "5b453f80dbcee6b3ecfb0415bcace24a48c88707", "fix: spell msftncsi in the default fake-ip filter"),
+        ] + v094_rows
 
         def git(*args, **kwargs):
             if args[1] == "log":
@@ -101,7 +124,7 @@ class CompatibilityBaseTest(unittest.TestCase):
             return expected[0][2]
 
         with patch("prepare.run", side_effect=git):
-            for expected in (rows, v093_rows, v094_rows):
+            for expected in (rows, v093_rows, v094_rows, v095_rows):
                 actual = list(expected)
                 self.assertEqual(compatibility_base("unused", expected[0][0]), expected[-1][1])
                 with self.assertRaises(ValueError):
@@ -164,6 +187,35 @@ def replay(repository, ref):
         mode = "true" if "Future<Map<String, dynamic>> latestRelease() async {" in clean_request else "false"
         self_test = (source / "test/common/fork_update_test.dart").read_text(encoding="utf-8")
         assert f"const hasReleaseRedirect = {mode};" in self_test
+        assets = source / "lib/common/release_asset.dart"
+        if assets.exists():
+            clean_assets = assets.read_text(encoding="utf-8")
+            if "String releaseChecksumsName(String version) {" in clean_assets:
+                asset_test = (source / "test/common/fork_release_asset_test.dart").read_text(encoding="utf-8")
+                assert "replaceable: false" in asset_test and "windowsInstalled" not in asset_test
+                assert "line: ReleaseLine.dev" not in asset_test
+                assert "expect(namesReleaseFiles(tag), isTrue)" in asset_test
+                assert "expect(namesReleaseFiles('v$version'), isFalse)" in asset_test
+            assets.write_text(clean_assets.replace("String releaseChecksumsName(", "String changedChecksumsName("), encoding="utf-8")
+            try:
+                verify(source)
+            except ValueError as error:
+                assert "release-asset structure" in str(error), error
+            else:
+                raise AssertionError("Accepted an unknown release asset helper layout")
+            assets.write_text(clean_assets, encoding="utf-8")
+        if CHANNEL_SIGNATURE in clean_request:
+            assert "checkForUpdate()" not in self_test
+            assert "every update entry uses the published stable fork release" in self_test
+            assert "request.newestRelease(UpdateChannel.pre)" not in (source / "test/common/request_test.dart").read_text(encoding="utf-8")
+            request.write_text(clean_request.replace("release['prerelease'] == true", "release['prerelease'] == false"), encoding="utf-8")
+            try:
+                verify(source)
+            except ValueError as error:
+                assert "published stable fork release" in str(error), error
+            else:
+                raise AssertionError("Accepted an update selector allowing prereleases")
+            request.write_text(clean_request, encoding="utf-8")
         request.write_text(clean_request.replace("globalState.packageInfo.buildNumber", "globalState.packageInfo.version"), encoding="utf-8")
         try:
             verify(source)

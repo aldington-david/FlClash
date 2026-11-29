@@ -47,6 +47,11 @@ V094_CORE_CHAIN = (
     ("8dcfec767d84431cd2dad88b99ef3b1cd450547e", "feat: support FlClash"),
     ("0455d0d28c4526937380505153e65a843d8612e8", ""),
 )
+V095_CORE_CHAIN = (
+    ("fea29264f541cba170bb8b7dda84697aa1dbcc3b", "fix: find a connection's process when macOS hides other sockets"),
+    ("4667e212530f4833b26f1b5be72fe1d68ba15941", "feat: tell the host of a connection the tunnel gave up dialing"),
+    ("1d92711ab65775466f887da0fce8b73debb1f5b2", "fix: spell msftncsi in the default fake-ip filter"),
+) + V094_CORE_CHAIN
 
 
 def run(*args, cwd=None, env=None, strip=True):
@@ -100,7 +105,7 @@ def compatibility_base(directory, revision):
         baseline = compatibility_base(directory, parents[1])
         if baseline == "88dcbf7f1614a67c3b36b848ee3592dfa92ada36":
             return baseline
-    for chain in (V092_CORE_CHAIN, V093_CORE_CHAIN, V094_CORE_CHAIN):
+    for chain in (V092_CORE_CHAIN, V093_CORE_CHAIN, V094_CORE_CHAIN, V095_CORE_CHAIN):
         if revision == chain[0][0]:
             expected = [f"{child}\0{parent}\0{title}"
                         for (child, title), (parent, _) in zip(chain, chain[1:])]
@@ -173,7 +178,7 @@ def main():
         core_sha = run("git", "rev-parse", "HEAD", cwd=core_path)
         with tempfile.TemporaryDirectory(prefix="flclash-compat-", dir=destination.parent) as directory:
             run("git", "init", directory)
-            run("git", "fetch", "--depth", "11", "https://github.com/chen08209/Clash.Meta.git", upstream_core_sha, cwd=directory)
+            run("git", "fetch", "--depth", "14", "https://github.com/chen08209/Clash.Meta.git", upstream_core_sha, cwd=directory)
             compatibility_base_sha = compatibility_base(directory, upstream_core_sha)
             compatibility = run("git", "diff", "--binary", compatibility_base_sha, upstream_core_sha, cwd=directory, strip=False)
         (destination / ".fork/flclash-compat.patch").write_text(compatibility, encoding="utf-8", newline="\n")

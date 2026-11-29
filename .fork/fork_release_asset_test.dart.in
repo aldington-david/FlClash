@@ -12,6 +12,7 @@ void main() {
     )!;
     for (final tag in [
       'v0.9.4-anytls-v1.19.34-r5',
+      'v0.9.5-anytls-v1.19.34-r5',
       'v0.9.4-anytls-v1.19.35-r5',
       'v0.9.4-anytls-v1.19.35-r6',
     ]) {

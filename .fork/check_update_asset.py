@@ -14,13 +14,24 @@ def verify(source, tag, apk, checksums):
     update = (source / "lib/common/app_update.dart").read_text(encoding="utf-8")
     start, end = "String releaseAssetName(", "Future<String> fileSha256("
     asset_helpers = source / "lib/common/release_asset.dart"
+    imports, tag_validation = "", ""
     if asset_helpers.exists():
-        start = "String updateAssetName("
-        fields = re.search(r"(?ms)^typedef SelfUpdateAsset = \(\{.*?^\}\);", update)
-        line = re.findall(r"(?m)^const appReleaseLine = ReleaseLine\.\w+;$", update)
-        if fields is None or len(line) != 1:
-            raise ValueError("Review changed upstream update target declaration")
-        declarations = asset_helpers.read_text(encoding="utf-8") + "\n" + line[0] + "\n" + fields[0] + "\n"
+        asset_text = asset_helpers.read_text(encoding="utf-8")
+        if "String updateAssetName(" in asset_text:
+            for declaration in ("String updateAssetName(", "String updateChecksumsName(",
+                                "bool namesReleaseFiles(", "String? releaseChecksum("):
+                if asset_text.count(declaration) != 1:
+                    raise ValueError("Review changed shared update artifact helpers")
+            imports = f"import {json.dumps(asset_helpers.resolve().as_uri())};\n"
+            start, declarations = "Uri releaseAssetUri(", ""
+            tag_validation = "if (!namesReleaseFiles(args[0])) throw ArgumentError.value(args[0], 'tag');"
+        else:
+            start = "String updateAssetName("
+            fields = re.search(r"(?ms)^typedef SelfUpdateAsset = \(\{.*?^\}\);", update)
+            line = re.findall(r"(?m)^const appReleaseLine = ReleaseLine\.\w+;$", update)
+            if fields is None or len(line) != 1:
+                raise ValueError("Review changed upstream update target declaration")
+            declarations = asset_text + "\n" + line[0] + "\n" + fields[0] + "\n"
         name_expression = "updateAssetName(args[0], (os: ReleaseOs.android, arch: ReleaseArch.arm64, form: null, extension: 'apk'))"
         checksums_expression = "updateChecksumsName(args[0])"
     else:
@@ -41,9 +52,10 @@ def verify(source, tag, apk, checksums):
     exception = re.search(r"(?ms)^final class ReleaseNotVerifiedException\b.*?^}", exceptions)
     if exception is None:
         raise ValueError("Review changed upstream release verification error")
-    program = "import 'dart:convert';\nimport 'dart:io';\n" + "\n".join(constants) + "\n"
+    program = "import 'dart:convert';\nimport 'dart:io';\n" + imports + "\n".join(constants) + "\n"
     program += helpers + exception[0] + r"""
 void main(List<String> args) {
+  TAG_VALIDATION
   final name = NAME_EXPRESSION;
   final checksums = CHECKSUMS_EXPRESSION;
   final expected = releaseChecksum(File(args[2]).readAsStringSync(), name);
@@ -61,7 +73,7 @@ void main(List<String> args) {
     throw StateError('Published checksum name differs from the update request');
   }
 }
-""".replace("NAME_EXPRESSION", name_expression).replace("CHECKSUMS_EXPRESSION", checksums_expression)
+""".replace("TAG_VALIDATION", tag_validation).replace("NAME_EXPRESSION", name_expression).replace("CHECKSUMS_EXPRESSION", checksums_expression)
     with tempfile.TemporaryDirectory(prefix="flclash-update-contract-") as directory:
         runner = Path(directory) / "check.dart"
         runner.write_text(program, encoding="utf-8", newline="\n")
