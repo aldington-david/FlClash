@@ -62,6 +62,8 @@ void main() {
   });
 
   testWidgets('lists no override until one is added', (tester) async {
+    container.read(patchClashConfigProvider.notifier).value =
+        const PatchClashConfig(generalOverrideKeys: {});
     await pumpGeneralView(tester);
     final l = currentAppLocalizations;
 

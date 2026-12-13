@@ -1,0 +1,35 @@
+--- a/.fork/flclash-compat.patch
++++ b/.fork/flclash-compat.patch
+@@ -1704,17 +1704,6 @@
+ index cc8c101..b541ed2 100644
+ --- a/config/config.go
+ +++ b/config/config.go
+-@@ -529,8 +529,8 @@ func DefaultRawConfig() *RawConfig {
+- 				"tls://223.5.5.5:853",
+- 			},
+- 			FakeIPFilter: []string{
+--				"dns.msftnsci.com",
+--				"www.msftnsci.com",
+-+				"dns.msftncsi.com",
+-+				"www.msftncsi.com",
+- 				"www.msftconnecttest.com",
+- 			},
+- 			FakeIPFilterMode: C.FilterBlackList,
+ @@ -995,6 +995,7 @@ func parseProxies(cfg *RawConfig) (proxies map[string]C.Proxy, providersMap map[
+  		return nil, nil, err
+  	}
+@@ -3269,10 +3258,13 @@
+ index 86dbc14..831e195 100644
+ --- a/tunnel/tunnel.go
+ +++ b/tunnel/tunnel.go
+-@@ -231,6 +231,7 @@ func UpdateProxies(newProxies map[string]C.Proxy, newProviders map[string]P.Prox
++@@ -235,9 +235,10 @@ func UpdateProxies(newProxies map[string]C.Proxy, newProviders map[string]P.Prox
+  	configMux.Lock()
++ 	oldProxies = proxies
++ 	oldProviders = providers
+  	proxies = newProxies
+  	providers = newProviders
+ +	invalidateAllProxies()
+  	configMux.Unlock()
++ 	return
+  }
