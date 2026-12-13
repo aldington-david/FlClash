@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
 CORE_URL = "https://github.com/aldington-david/mihomo"
-OVERLAY_FILES = ("app.patch", "firebase-runtime.patch", "firebase-native-symbols.patch", "overlay.py", "fork_update_test.dart.in", "default-settings.patch", "fork_defaults_test.dart.in", "release-asset.patch", "release-asset-v095.patch", "fork_release_asset_test.dart.in")
+OVERLAY_FILES = ("app.patch", "firebase-runtime.patch", "firebase-native-symbols.patch", "overlay.py", "fork_update_test.dart.in", "default-settings.patch", "fork_defaults_test.dart.in", "release-asset.patch", "release-asset-v095.patch", "fork_release_asset_test.dart.in", "compat-v095-v11935.patch")
 UPDATE_CHECK = r"""final body = RELEASE['body'] as String?;
 int? remoteBuild;
 if (body == null || body.isEmpty) {

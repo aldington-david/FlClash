@@ -131,6 +131,18 @@ def compatibility_base(directory, revision):
     raise ValueError(f"Review new upstream core compatibility layout: {revision} {subject}")
 
 
+def write_compatibility_patch(source, compatibility, upstream_core_sha, core_sha):
+    target = Path(source) / ".fork/flclash-compat.patch"
+    target.write_text(compatibility, encoding="utf-8", newline="\n")
+    port = None
+    if (upstream_core_sha == V095_CORE_CHAIN[0][0]
+            and core_sha == "ab8e5139b93f2786fd48f16a6601858304b14c16"):
+        port = "compat-v095-v11935.patch"
+        run("git", "apply", "--check", str(ROOT / ".fork" / port), cwd=source)
+        run("git", "apply", str(ROOT / ".fork" / port), cwd=source)
+    return target.read_text(encoding="utf-8"), port
+
+
 def main():
     if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
         last_commit = int(run("git", "log", "-1", "--format=%ct", cwd=ROOT))
@@ -205,7 +217,8 @@ def main():
             run("git", "fetch", "--depth", "14", "https://github.com/chen08209/Clash.Meta.git", upstream_core_sha, cwd=directory)
             compatibility_base_sha = compatibility_base(directory, upstream_core_sha)
             compatibility = run("git", "diff", "--binary", compatibility_base_sha, upstream_core_sha, cwd=directory, strip=False)
-        (destination / ".fork/flclash-compat.patch").write_text(compatibility, encoding="utf-8", newline="\n")
+        compatibility, compatibility_port = write_compatibility_patch(
+            destination, compatibility, upstream_core_sha, core_sha)
         run("git", "config", "-f", ".gitmodules", "submodule.core/Clash.Meta.url", f"https://github.com/{CORE}.git", cwd=destination)
         run("git", "config", "-f", ".gitmodules", "--unset", "submodule.core/Clash.Meta.branch", cwd=destination)
         code = 1_000_000_000 + int(os.environ["GITHUB_RUN_NUMBER"])
@@ -220,6 +233,7 @@ def main():
                           core_repository=CORE, core_tag=core_tag, core_sha=core_sha,
                           compatibility_repository="chen08209/Clash.Meta", compatibility_sha=upstream_core_sha,
                           compatibility_base_sha=compatibility_base_sha,
+                          compatibility_port=compatibility_port,
                           compatibility_patch_sha256=hashlib.sha256(compatibility.encode()).hexdigest(),
                           version_code=code, fork_revision=FORK_REVISION, core_revision=core_revision,
                           package_revision=expected["package_revision"], tfo_fallback=tfo_fallback,
