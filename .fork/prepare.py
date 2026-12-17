@@ -15,7 +15,10 @@ import time
 from overlay import apply as apply_overlay, fingerprint as overlay_fingerprint, verify as verify_overlay
 from overlay import apply_default_settings, verify_default_settings, configure_core_tfo
 
-UPSTREAM = "chen08209/FlClash"
+UPSTREAM = "concord-net/FlClash"
+# v0.9.6 replaced the Mihomo wrapper with Concord.
+APP_TAG = "v0.9.5"
+APP_SHA = "deba70d80d2af509171f9c6465de9d14719f0399"
 CORE = "aldington-david/mihomo"
 REPO = "aldington-david/FlClash"
 FORK_REVISION = 5
@@ -151,7 +154,9 @@ def main():
                 raise ValueError("Refusing a keepalive commit with a dirty maintenance checkout")
             run("git", "-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com", "commit", "--allow-empty", "-m", "Keep upstream release synchronization active", cwd=ROOT)
             run("git", "push", f"https://github.com/{REPO}.git", f"HEAD:refs/heads/{os.environ['GITHUB_REF_NAME']}", cwd=ROOT, env=auth_env())
-    app_tag = stable_tag(api(f"repos/{UPSTREAM}/releases/latest"))
+    app_tag = stable_tag(api(f"repos/{UPSTREAM}/releases/tags/{APP_TAG}"))
+    if app_tag != APP_TAG:
+        raise ValueError("Unexpected upstream release for the pinned FlClash version")
     core_release = api(f"repos/{CORE}/releases/latest", missing_ok=True)
     if core_release is None:
         output(build="false", reason="Waiting for the first published custom mihomo release")
@@ -160,7 +165,7 @@ def main():
     core_ref = api(f"repos/{CORE}/git/ref/tags/{core_tag}")["object"]
     if core_ref["type"] != "commit":
         raise ValueError("Custom core tag must point directly to its generated source commit")
-    expected = dict(app_tag=app_tag, core_tag=core_tag, core_sha=core_ref["sha"],
+    expected = dict(app_tag=app_tag, app_sha=APP_SHA, core_tag=core_tag, core_sha=core_ref["sha"],
                     fork_revision=FORK_REVISION, core_revision=core_revision,
                     package_revision=FORK_REVISION + core_revision)
     release_tag = f"{app_tag}-anytls-{core_base}-r{expected['package_revision']}"
@@ -190,7 +195,9 @@ def main():
         verify_default_settings(destination)
     else:
         app_sha = run("git", "rev-parse", "HEAD", cwd=destination)
-        upstream_core_sha = run("git", "ls-tree", "HEAD", "core/Clash.Meta", cwd=destination).split()[2]
+        if app_sha != APP_SHA:
+            raise ValueError("Source commit differs from the pinned FlClash release")
+        upstream_core_sha = run("git", "rev-parse", "HEAD:core/Clash.Meta", cwd=destination)
         workflow = (destination / ".github/workflows/build.yaml").read_text()
         versions = {}
         for name in ("FLUTTER_VERSION", "GO_VERSION", "NDK_VERSION"):

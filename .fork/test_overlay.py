@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import prepare
 from overlay import apply, replace_literal, replace_update_check, verify
 from overlay import apply_default_settings, verify_default_settings, configure_core_tfo
 from overlay import CHANNEL_CHECK, CHANNEL_SELECTION, CHANNEL_SIGNATURE, STABLE_SELECTION
@@ -18,6 +19,23 @@ from prepare import write_compatibility_patch
 
 
 class CoreReleaseTest(unittest.TestCase):
+    def test_pinned_mihomo_app_tracks_new_core_revisions(self):
+        responses = {
+            "repos/concord-net/FlClash/releases/tags/v0.9.5": {"tag_name": "v0.9.5"},
+            "repos/aldington-david/mihomo/releases/latest": {"tag_name": "v1.19.36-r2"},
+            "repos/aldington-david/mihomo/git/ref/tags/v1.19.36-r2": {
+                "object": {"type": "commit", "sha": "a" * 40}},
+            "repos/aldington-david/FlClash/releases/tags/v0.9.5-anytls-v1.19.36-r7": None,
+        }
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("prepare.os.environ", {"RELEASE_SOURCE": str(Path(directory) / "source")}), \
+                patch("prepare.api", side_effect=lambda path, **kw: responses[path]), \
+                patch("prepare.run", side_effect=["", "", "b" * 40]) as run:
+            with self.assertRaisesRegex(ValueError, "pinned FlClash"):
+                prepare.main()
+            self.assertIn("v0.9.5", run.call_args_list[1].args)
+            self.assertIn("refs/tags/v0.9.5-anytls-v1.19.36-r7", run.call_args_list[0].args)
+
     def test_core_revisions_preserve_the_installed_client_tag_format(self):
         for tag, base, revision in (("v1.19.34", "v1.19.34", 0),
                                     ("v1.19.34-r1", "v1.19.34", 1),

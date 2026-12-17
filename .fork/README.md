@@ -4,9 +4,9 @@
 
 图标、系统 VPN 提示、应用标题和关于页采用安装包中的显示名称。内部 `appName` 保留 FlClash，以保持 WebDAV 备份目录等既有行为。
 
-每小时第 47 分钟检查 `chen08209/FlClash` 与 `aldington-david/mihomo` 最新正式 Release。任一正式版本更新后，固定双方 tag 和 commit，构建且仅发布 `FlClash-完整发布tag去掉首位v-android-arm64-v8a.apk`；另外提供校验和、签名证书摘要与来源记录。GitHub 计划任务可能延迟，也可以手动执行 Actions。
+IFlClash 固定使用 [FlClash v0.9.5](https://github.com/concord-net/FlClash/releases/tag/v0.9.5)（提交 `deba70d80d2af509171f9c6465de9d14719f0399`），继续自动跟进 `aldington-david/mihomo` 的最新正式版和正式修订。上游从 v0.9.6 起改用 Concord，移除了本项目所需的 Mihomo 接口，因此应用版本暂时保持 0.9.5。
 
-FlClash 上游已迁移至 `Vialibrex/FlClash`，原 `chen08209/FlClash` 地址由 GitHub 重定向到同一仓库；当前固定源码仍保留原有地址。
+每小时第 47 分钟检查自有核心，也可在 Actions 页面手动运行。已发布的版本组合通过来源与文件检查后跳过构建。核心有新版本时，流程使用固定的应用源码准备新组合，通过兼容性、测试、签名和完整性检查后发布一个 Android arm64 APK，附带校验和、签名证书摘要与来源记录。GitHub 排程可能延迟。
 
 FlClash 需要自有 Go API，因此在本仓库用户版 mihomo 正式 tag 上叠加该 FlClash 版本原有的兼容补丁。补丁来自上游对应 submodule commit，而不是取未固定的分支。支持旧版单个 `feat: support FlClash` commit、v0.9.0 已审查的 `88dcbf7 → 86a42fd → 8380d0e` 两层改动，以及 v0.9.2 的 `3f27ef3 → edc32bd → cd1023a → 6aeff17 → 86e5619 → c506292` 五层改动。v0.9.3 在此基础上增加 `25fb069 → 4a8e40c → 04f718e → 024245d`，合计九层，涵盖健康检查超时、节点列表更新后的重新测速和 URLTest 选择缓存修正。固定链逐项校验提交、父提交和标题，从稳定基线到 tip 导出完整差异，并记录 `compatibility_base_sha`。未知提交链、补丁冲突、Go 测试或 Android 构建失败都会停止发布，需审查适配。
 
@@ -18,7 +18,7 @@ v0.9.5 在此链上增加 `1d92711 → 4667e21 → fea2926`，合计十三层，
 
 发布源码中的 `.fork/flclash-compat.patch` 保存实际应用的最终内容；`compatibility_port` 记录所用修订文件，`compatibility_patch_sha256` 校验最终补丁。修订文件同时纳入定制指纹，补丁修订及向核心应用的两层检查都要求严格匹配。
 
-维护分支为 `anytls-reality`。应用上游采用正式版 `vX.Y.Z`；自有核心同时接受 `vX.Y.Z` 和正式修订 `vX.Y.Z-rN`。客户端 Release tag 保持 `应用tag-anytls-核心基础tag-r包修订号`，包修订号为客户端修订 `5` 加核心修订（无后缀时为 `0`）。例如核心 `v1.19.34-r1` 生成 `v0.9.5-anytls-v1.19.34-r6`，继续兼容已安装客户端的单 `-r` 命名规则；此前公开的标签和文件保留原样。tag 保存完整应用源码、核心 gitlink、兼容 patch 及 `.fork/provenance.json`。失败的构建可以重新运行，继续使用同一源码 tag。正式 Release 只在签名、包名、显示名称、ABI 检查通过并上传完全部文件后公开。Android versionCode 使用 `1000000000 + 首次准备该版本的 Actions run_number`，同一应用版本也能接收核心或命名更新。
+维护分支为 `anytls-reality`。自有核心同时接受 `vX.Y.Z` 和正式修订 `vX.Y.Z-rN`。客户端 Release tag 保持 `应用tag-anytls-核心基础tag-r包修订号`，包修订号为客户端修订 `5` 加核心修订（无后缀时为 `0`）。例如核心 `v1.19.34-r1` 生成 `v0.9.5-anytls-v1.19.34-r6`，继续兼容已安装客户端的单 `-r` 命名规则；此前公开的标签和文件保留原样。tag 保存完整应用源码、核心 gitlink、兼容 patch 及 `.fork/provenance.json`。失败的构建可以重新运行，继续使用同一源码 tag。正式 Release 只在签名、包名、显示名称、ABI 检查通过并上传完全部文件后公开。Android versionCode 使用 `1000000000 + 首次准备该版本的 Actions run_number`，同一应用版本也能接收核心或命名更新。
 
 r3 对齐现有 v0.9.3 客户端的应用内更新规则：例如 `v0.9.3-anytls-v1.19.34-r3` 对应 `FlClash-0.9.3-anytls-v1.19.34-r3-android-arm64-v8a.apk`，`SHA256SUMS` 使用同一个名称。旧 r2 只含应用版本的文件名会在清单查找阶段触发“下载的更新未通过校验”；发布 r3 后，已安装的定制版 v0.9.3 可以直接重新检查并更新。APK 内部版本名仍为 `0.9.3`，包名和签名保持原值，版本码递增。
 
