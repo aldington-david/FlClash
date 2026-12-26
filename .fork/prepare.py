@@ -138,8 +138,9 @@ def write_compatibility_patch(source, compatibility, upstream_core_sha, core_sha
     target = Path(source) / ".fork/flclash-compat.patch"
     target.write_text(compatibility, encoding="utf-8", newline="\n")
     port = None
-    if (upstream_core_sha == V095_CORE_CHAIN[0][0]
-            and core_sha == "ab8e5139b93f2786fd48f16a6601858304b14c16"):
+    if upstream_core_sha == V095_CORE_CHAIN[0][0] and core_sha in (
+            "ab8e5139b93f2786fd48f16a6601858304b14c16",
+            "a9e2b5558491639540dc8756a0cf2170d0ab32a6"):
         port = "compat-v095-v11935.patch"
         run("git", "apply", "--check", str(ROOT / ".fork" / port), cwd=source)
         run("git", "apply", str(ROOT / ".fork" / port), cwd=source)

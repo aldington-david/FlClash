@@ -173,18 +173,20 @@ class UpdateCheckTest(unittest.TestCase):
 class CompatibilityBaseTest(unittest.TestCase):
     def test_port_requires_exact_source_pins_and_rejects_changed_patch_content(self):
         tip = "fea29264f541cba170bb8b7dda84697aa1dbcc3b"
-        core = "ab8e5139b93f2786fd48f16a6601858304b14c16"
+        cores = ("ab8e5139b93f2786fd48f16a6601858304b14c16", "a9e2b5558491639540dc8756a0cf2170d0ab32a6")
         raw = "unreviewed patch content\n"
         with tempfile.TemporaryDirectory(prefix="flclash-compat-port-") as directory:
             source = Path(directory)
             (source / ".fork").mkdir()
             subprocess.run(["git", "init", "--quiet", str(source)], check=True)
-            for revision, core_sha in ((tip, "12e63f92a006236c7e81b116ec3a0398783618df"),
-                                       (tip, core[:-1] + "0"), (tip[:-1] + "0", core)):
+            unported = [(tip, "12e63f92a006236c7e81b116ec3a0398783618df")]
+            for core in cores:
+                unported.extend([(tip, core[:-1] + "0"), (tip[:-1] + "0", core)])
+                with self.subTest(core=core), self.assertRaisesRegex(RuntimeError, "patch does not apply"):
+                    write_compatibility_patch(source, raw, tip, core)
+            for revision, core_sha in unported:
                 self.assertEqual(write_compatibility_patch(source, raw, revision, core_sha), (raw, None))
                 self.assertEqual((source / ".fork/flclash-compat.patch").read_bytes(), raw.encode())
-            with self.assertRaisesRegex(RuntimeError, "patch does not apply"):
-                write_compatibility_patch(source, raw, tip, core)
 
     def test_reviewed_versions_require_the_complete_commit_chain(self):
         rows = [
