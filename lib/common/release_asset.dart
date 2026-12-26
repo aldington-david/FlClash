@@ -45,6 +45,7 @@ String nightlyReleaseVersion(
 }
 
 final _version = RegExp(r'^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$');
+final _forkVersion = RegExp(r'^\d+\.\d+\.\d+-anytls-v\d+\.\d+\.\d+-r\d+$');
 
 String _checkedVersion(String version) {
   if (!_version.hasMatch(version)) {
@@ -60,6 +61,13 @@ String releaseAssetName({
   ReleaseForm? form,
   required String extension,
 }) {
+  if (_forkVersion.hasMatch(version) &&
+      os == ReleaseOs.android &&
+      arch == ReleaseArch.arm64 &&
+      form == null &&
+      extension == 'apk') {
+    return '$releaseFilePrefix-$version-android-arm64-v8a.apk';
+  }
   final parts = [
     releaseFilePrefix,
     _checkedVersion(version),
@@ -71,6 +79,9 @@ String releaseAssetName({
 }
 
 String releaseChecksumsName(String version) {
+  if (_forkVersion.hasMatch(version)) {
+    return 'SHA256SUMS';
+  }
   return '$releaseFilePrefix-${_checkedVersion(version)}-SHA256SUMS';
 }
 
@@ -121,7 +132,8 @@ String updateAssetName(String tag, SelfUpdateAsset asset) {
 /// False for a tag such as `nightly`, `v1.2.0-beta-1` or a stable rebuild
 /// `v1.2.0+1`, which no release file can be named after.
 bool namesReleaseFiles(String tag) =>
-    _version.hasMatch(releaseVersionOfTag(tag));
+    _version.hasMatch(releaseVersionOfTag(tag)) ||
+    _forkVersion.hasMatch(releaseVersionOfTag(tag));
 
 String updateChecksumsName(String tag) {
   return releaseChecksumsName(releaseVersionOfTag(tag));
